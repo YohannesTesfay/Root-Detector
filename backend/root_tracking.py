@@ -55,6 +55,16 @@ def validate_tracking_run_id(run_id:tp.Any) -> str:
     return run_id
 
 
+def _pair_stem(filename0:str, filename1:str, run_id:tp.Optional[str]=None) -> str:
+    """Keep short legacy names; leave room for the cache path, run ID and map suffix."""
+    names = [os.path.basename(name) for name in (filename0, filename1)]
+    pair = '.'.join(names)
+    if len(pair.encode('utf-8')) > 72:
+        identity = json.dumps(names, ensure_ascii=False).encode('utf-8')
+        pair = 'pair-' + hashlib.sha256(identity).hexdigest()[:32]
+    return pair if run_id is None else pair + '.' + validate_tracking_run_id(run_id)
+
+
 def _array_identity(array:np.ndarray) -> dict:
     contiguous = np.ascontiguousarray(array)
     return {
@@ -159,7 +169,7 @@ def process(
         getattr(settings, 'tracking_sampling_mode', DEFAULT_TRACKING_SAMPLING_MODE)
     )
     run_id = uuid.uuid4().hex
-    outputname = f'{filename0}.{os.path.basename(filename1)}.{run_id}'
+    outputname = os.path.join(os.path.dirname(filename0), _pair_stem(filename0, filename1, run_id))
     from backend.device import resolve_device
     device = resolve_device(settings)
     
@@ -239,10 +249,10 @@ def process(
         }
         corrections = np.array(previous_data['corrections']).reshape(-1,4)
         if len(corrections)>0:
-            previous_prefix = f'{filename0}.{os.path.basename(filename1)}'
-            if previous_data.get('run_id') is not None:
-                previous_prefix += '.' + validate_tracking_run_id(previous_data['run_id'])
-            previous_map = previous_prefix + '.imap.npy'
+            previous_map = os.path.join(
+                os.path.dirname(filename0),
+                _pair_stem(filename0, filename1, previous_data.get('run_id')) + '.imap.npy',
+            )
             if os.path.isfile(previous_map):
                 imap = np.load(previous_map, allow_pickle=False).astype('float32')
                 if imap.shape != tuple(seg0.shape) + (2,) or not np.isfinite(imap).all():
@@ -670,9 +680,9 @@ def cache_output_for_download(
     dirname     =   paths.get_cache_path()
     filename0   =   os.path.basename(filename0)
     filename1   =   os.path.basename(filename1)
-    pair_prefix = os.path.join(dirname, f'{filename0}.{filename1}')
+    pair_prefix = os.path.join(dirname, _pair_stem(filename0, filename1))
     run_id = output.get('run_id')
-    outputname = pair_prefix + ('.' + validate_tracking_run_id(run_id) if run_id else '')
+    outputname = os.path.join(dirname, _pair_stem(filename0, filename1, run_id))
     csv_text = statistics_to_csv(
         output.get('statistics', {}), filename0, filename1, success
     )
@@ -774,8 +784,7 @@ def _pair_result_metadata(
     filename0:str, filename1:str, run_id:tp.Optional[str]=None
 ) -> tp.Optional[tp.Tuple[str, dict]]:
     cache_path = paths.get_cache_path()
-    suffix = '.' + validate_tracking_run_id(run_id) if run_id is not None else ''
-    metadata_path = os.path.join(cache_path, f'{filename0}.{filename1}{suffix}.json')
+    metadata_path = os.path.join(cache_path, _pair_stem(filename0, filename1, run_id) + '.json')
     try:
         with open(metadata_path, 'r') as source:
             metadata = json.load(source)
@@ -864,13 +873,14 @@ def collect_result_files(
 
     segmentation0 = metadata.get('segmentation0', filename0 + '.segmentation.cache.png')
     segmentation1 = metadata.get('segmentation1', filename1 + '.segmentation.cache.png')
-    growthmap = metadata.get('growthmap', f'{filename0}.{filename1}.growthmap.png')
+    prefix = _pair_stem(filename0, filename1)
+    growthmap = metadata.get('growthmap', prefix + '.growthmap.png')
     files = [
         os.path.join(cache_path, os.path.basename(segmentation0)),
         os.path.join(cache_path, os.path.basename(segmentation1)),
         os.path.join(cache_path, os.path.basename(growthmap)),
         os.path.join(cache_path, os.path.basename(
-            metadata.get('statistics_file', f'{filename0}.{filename1}.csv')
+            metadata.get('statistics_file', prefix + '.csv')
         )),
         metadata_path,
 
@@ -895,10 +905,10 @@ def _selected_csv_path(filename0:str, filename1:str, run_id:tp.Optional[str]) ->
     if loaded is None:
         if run_id is not None:
             raise ValueError('Selected tracking result was not found. Run tracking again.')
-        return os.path.join(cache_path, f'{filename0}.{filename1}.csv')
+        return os.path.join(cache_path, _pair_stem(filename0, filename1) + '.csv')
     _metadata_path, metadata = loaded
     return os.path.join(cache_path, os.path.basename(
-        metadata.get('statistics_file', f'{filename0}.{filename1}.csv')
+        metadata.get('statistics_file', _pair_stem(filename0, filename1) + '.csv')
     ))
 
 def combine_csv_statistics(
@@ -1033,9 +1043,7 @@ def compile_results_into_zip(
             for filename0, filename1, run_id, result_files in selected_records:
                 if result_files is None:
                     continue
-                outputname = f'{filename0}.{filename1}'
-                if run_id is not None:
-                    outputname += '.' + run_id
+                outputname = _pair_stem(filename0, filename1, run_id)
                 archive_names = [
                     filename0 + '.segmentation.cache.png',
                     filename1 + '.segmentation.cache.png',

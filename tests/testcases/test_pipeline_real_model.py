@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import zipfile
@@ -8,7 +9,7 @@ import pytest
 from backend.pipeline import PipelineManager
 from backend import root_tracking
 from backend import tracking_matcher
-from backend.security import ValidationError, sha256
+from backend.security import ValidationError, safe_resolve, sha256
 from backend.settings import Settings
 from base.backend.app import get_cache_path, setup_cache
 import torch
@@ -35,14 +36,15 @@ def test_released_detection_model_saves_and_reloads_exact_path(released_settings
 
 @pytest.mark.real_model
 def test_released_models_complete_detection_and_tracking_pipeline(released_settings):
-    filenames = [
+    originals = [
         'PD_T088_L004_17.10.18_140056_014_SS_crop.tiff',
         'PD_T088_L004_13.11.18_091057_015_SS_crop.tiff',
     ]
     setup_cache(get_cache_path())
-    for filename in filenames:
+    filenames = ['Field_Möos_' + 'a' * 52 + '_' + name for name in originals]
+    for source, filename in zip(originals, filenames):
         shutil.copy(
-            os.path.join('tests', 'testcases', 'assets', filename),
+            os.path.join('tests', 'testcases', 'assets', source),
             get_cache_path(filename),
         )
 
@@ -61,14 +63,26 @@ def test_released_models_complete_detection_and_tracking_pipeline(released_setti
         assert os.path.exists(get_cache_path(item['result']['segmentation']))
         assert os.path.exists(get_cache_path(item['result']['skeleton']))
 
-    archive_name = root_tracking.compile_results_into_zip([filenames])
+    pair = result['pairs'][0]['result']
+    for key in ('growthmap', 'growthmap_rgba'):
+        safe_resolve(get_cache_path(), pair[key], {'.png'}, must_exist=True)
+    archive_name = root_tracking.compile_results_into_zip([filenames + [pair['run_id']]])
     archive_path = get_cache_path(archive_name)
     assert os.path.exists(archive_path)
     with zipfile.ZipFile(archive_path) as archive:
         names = archive.namelist()
         assert 'statistics.csv' in names
         assert any(name.endswith('.growthmap.png') for name in names)
-        assert any(name.endswith('.json') for name in names)
+        metadata = json.loads(archive.read(next(n for n in names if n.endswith('.json') and '/' in n)))
+        assert [metadata['filename0'], metadata['filename1']] == filenames
+        assert metadata['run_id'] == pair['run_id']
+        assert archive.testzip() is None
+    metadata['corrections'] = [[10, 10, 10, 10]]
+    corrected = root_tracking.process(
+        get_cache_path(filenames[0]), get_cache_path(filenames[1]), released_settings, metadata
+    )
+    assert corrected['run_id'] != pair['run_id']
+    assert root_tracking.collect_result_files(*filenames, run_id=pair['run_id'])
 
 
 @pytest.mark.real_model

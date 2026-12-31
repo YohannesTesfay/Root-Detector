@@ -226,8 +226,9 @@ RootDetectionDownload = class extends BaseDownload{
             return;
         
         var stats = f.results.statistics;
+        const field = /[",\r\n]|^\s/.test(filename) ? '"' + filename.replace(/"/g, '""') + '"' : filename
         csvtxt   += [
-            filename,
+            field,
             stats.sum,       stats.sum_negative,
             stats.sum_mask,  stats.sum_skeleton, 
             stats.widths[0], stats.widths[1], stats.widths[2],
@@ -319,8 +320,10 @@ RootTrackingDownload = class extends BaseDownload {
             exclusion_mask_policy : tracking_data.exclusion_mask_policy,
             exclusion_masks       : tracking_data.exclusion_masks,
         }
-        zipdata[`${filename0}.${filename1}.json`] = JSON.stringify(jsondata);
-        zipdata[`${filename0}.${filename1}.csv`]  = this.csv_data_statistics(filename0, filename1)
+        const pair = `${filename0}.${filename1}`
+        const stem = new TextEncoder().encode(pair).length <= 72 ? pair : 'tracking-' + (tracking_data.run_id ?? 'pair')
+        zipdata[stem + '.json'] = JSON.stringify(jsondata)
+        zipdata[stem + '.csv'] = this.csv_data_statistics(filename0, filename1)
         zipdata['tracking-results-manifest.json'] = JSON.stringify({
             tracking_csv_schema: 2,
             exclusion_mask_coordinate_system: 'observation1',

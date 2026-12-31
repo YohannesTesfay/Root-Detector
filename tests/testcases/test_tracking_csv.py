@@ -182,6 +182,26 @@ def test_failed_zip_write_cannot_be_reused_as_a_complete_archive(tmp_path, monke
         assert archive.read('statistics.csv')
 
 
+@pytest.mark.parametrize('stem', ['Field_' + 'a' * 90, 'Wurzel_ä' * 12])
+def test_long_tracking_paths_preserve_pair_identity_and_run(tmp_path, monkeypatch, stem):
+    monkeypatch.setattr(root_tracking.paths, 'get_cache_path', lambda: str(tmp_path))
+    first, second = [stem + '_{}_crop.tiff'.format(i) for i in [1, 2]]
+    run_id = 'e' * 32
+    prefix = root_tracking._pair_stem(first, second, run_id)
+    assert prefix != root_tracking._pair_stem(second, first, run_id)
+    assert prefix != root_tracking._pair_stem(first, second, 'f' * 32)
+    assert prefix == root_tracking._pair_stem(str(tmp_path / first), str(tmp_path / second), run_id)
+    assert len((prefix + '.growthmap_rgba.png').encode('utf-8')) < 100
+    root_tracking.cache_output_for_download(
+        str(tmp_path / first), str(tmp_path / second), root_tracking.TOO_MANY_ROOTS_ERROR, {}
+    )
+    metadata = root_tracking._pair_result_metadata(first, second)[1]
+    assert (metadata['filename0'], metadata['filename1']) == (first, second)
+    with zipfile.ZipFile(tmp_path / root_tracking.compile_results_into_zip([(first, second)])) as archive:
+        row = next(csv.reader(archive.read('statistics.csv').decode().splitlines()[1:]))
+        assert row[:2] == [first, second]
+
+
 def test_tracking_variants_keep_separate_artifacts_and_selected_exports(tmp_path, monkeypatch):
     monkeypatch.setattr(root_tracking.paths, 'get_cache_path', lambda: str(tmp_path))
     first, second = 'one.png', 'two.png'

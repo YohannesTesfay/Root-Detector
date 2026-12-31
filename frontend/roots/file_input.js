@@ -234,6 +234,11 @@ RootsFileInput = class extends BaseFileInput{
         const configured = Number(RootSecurity.limits?.max_upload_bytes)
         const limit = Number.isFinite(configured) && configured > 0 ? configured : 256 * 1024 * 1024
         const label = Math.floor(limit / (1024 * 1024))
+        if(file.size >= 22 && typeof file.slice == 'function'){
+            const selected = await DetectionArchive.select(file, limit, GLOBAL.files)
+            if(selected !== null)
+                return selected
+        }
         if(file.size > limit)
             throw new Error(`Result ZIP exceeds the configured ${label} MiB import limit.`)
         const archive = await JSZip.loadAsync(file)

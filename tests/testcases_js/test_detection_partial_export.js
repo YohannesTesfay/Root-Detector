@@ -16,4 +16,13 @@ assert(archive['statistics.csv'].includes('passed.tif'))
 assert(!archive['statistics.csv'].includes('failed.tif'))
 assert(!archive['preparation-manifest.json'])
 assert.strictEqual(Object.keys(context.RootDetectionDownload.zipdata_for_files(['failed.tif'])).length, 0)
+for(const [name, field] of [
+    ['Tube, A.tiff', '"Tube, A.tiff"'], ['Möos "1".png', '"Möos ""1"".png"'],
+    ['plain.png', 'plain.png'], [' leading.tiff', '" leading.tiff"'],
+]){
+    context.GLOBAL.files[name] = context.GLOBAL.files['passed.tif']
+    const row = context.RootDetectionDownload.csv_data_for_file(name, false)
+    assert(row.startsWith(field + ', 7, '), row)
+    assert(context.RootDetectionDownload.zipdata_for_files([name])['statistics.csv'].endsWith(row))
+}
 console.log('Partial detection export tests passed.')
