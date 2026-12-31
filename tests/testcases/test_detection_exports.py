@@ -1,5 +1,6 @@
 """Regression coverage for retryable, disk-backed detection downloads."""
 
+import csv
 import io
 import json
 import os
@@ -34,6 +35,23 @@ def _await(manager, export_id):
             return status
         time.sleep(0.025)
     pytest.fail('Archive did not finish within five seconds')
+
+
+def test_detection_csv_preserves_filename_and_column_count(tmp_path):
+    filename = 'Möos, Tube A.tiff'
+    spec = _source(str(tmp_path), filename)
+    manager = detection_exports.DetectionExportManager(str(tmp_path), str(tmp_path / 'exports'))
+    for row in [spec['csv_row'], '"Other.tiff", 1, 2, 3, 4, 5, 6, 7, 8;\n',
+                '"Möos, Tube A.tiff", 1;\n', '"Möos, Tube A.tiff, 1, 2, 3, 4, 5, 6, 7, 8;\n']:
+        with pytest.raises(security.ValidationError, match='statistics'):
+            detection_exports._validated_spec(str(tmp_path), dict(spec, csv_row=row))
+    spec['csv_row'] = '"Möos, Tube A.tiff", 1, 2, 3, 4, 5, 6, 7, 8;\n'
+    ready = _await(manager, manager.start({'files': [spec]})['id'])
+    with zipfile.ZipFile(manager.archive_path(ready['id'])) as archive:
+        for path in ('statistics.csv', filename + '/statistics.csv'):
+            header, row = csv.reader(io.StringIO(archive.read(path).decode('utf-8')))
+            assert len(header) == len(row) == 9
+            assert row[0] == filename
 
 
 def test_export_survives_restart_and_preserves_csv_and_images(tmp_path):

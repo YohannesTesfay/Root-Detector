@@ -183,7 +183,9 @@ Tracking runs in the desktop/browser UI. Browser/API training uses `training_typ
 
 CLI commands now return meaningful process exit codes: `0` for success, `1` for failure or invalid input, `2` when image processing produced partial results, and `130` for cancelled processing or training. Running `python main.py` without a CLI operation still starts the browser application.
 
-Soft segmentation and exclusion-mask caches are content-addressed. Their sidecar manifests bind cached arrays to input hashes, model or custom-mask hashes, operation/schema versions, and artifact hashes. Modified or truncated artifacts are recomputed. Tracking ZIPs retain descriptive filenames and include `tracking-results-manifest.json`; schema 2 warns that older tracking CSVs may contain values under incorrect headers.
+Soft segmentation and exclusion-mask caches are content-addressed. Their sidecar manifests bind cached arrays to input hashes, model or custom-mask hashes, operation/schema versions, and artifact hashes. Modified or truncated artifacts are recomputed. Tracking pairs longer than 72 UTF-8 bytes use a compact ordered-pair key plus the run ID for maps, corrections and export. The original filenames remain in the JSON and CSV. Tracking ZIPs include `tracking-results-manifest.json`; schema 2 warns that older tracking CSVs may contain values under incorrect headers.
+
+Ordinary detection **Download All** archives beyond 1,000 entries or the configured import budget are read locally by slices (single-disk stored ZIP, under 4 GiB, up to 10,000 images, 16 MiB index and 4 MiB manifest). The browser validates the layout, then checks the manifest and each selected mask against their ZIP checksums. Only matching masks are uploaded, one at a time; each member must fit the configured limit and 256 MiB. Other ZIPs, including crop bundles with provenance, retain their separate limits and checks. For oversized nonstandard archives, use smaller exports. Detection CSV filenames containing commas or quotes are CSV-escaped; the column order and legacy row terminator are unchanged.
 
 ## HTTP Interface
 

@@ -1,5 +1,6 @@
 """Disk-backed detection archives that survive a failed browser download."""
 
+import csv
 import datetime
 import hashlib
 import json
@@ -58,8 +59,14 @@ def _validated_spec(cache_path, item):
     filename = security.validate_filename(item.get('filename'), security.SUPPORTED_IMAGE_EXTENSIONS)
     row = item.get('csv_row')
     if (not isinstance(row, str) or len(row.encode('utf-8')) > 4096
-            or not row.startswith(filename + ', ') or not row.endswith(';\n')
+            or not row.endswith(';\n')
             or row.count('\n') != 1 or '\r' in row or '\x00' in row):
+        raise security.ValidationError('Invalid detection statistics row.', 'invalid_detection_statistics')
+    try:
+        fields = next(csv.reader([row[:-2]], strict=True))
+    except csv.Error:
+        fields = []
+    if len(fields) != 9 or fields[0] != filename:
         raise security.ValidationError('Invalid detection statistics row.', 'invalid_detection_statistics')
     segmentation = _file_path(cache_path, filename + '.segmentation.png')
     skeleton = _file_path(cache_path, filename + '.skeleton.png')
